@@ -6,10 +6,13 @@ editing the data collection
 import os
 import weakref
 
+import numpy as np
+
 from qtpy import QtCore, QtWidgets, QtGui
 from qtpy.QtCore import Qt
 
 from glue.core.edit_subset_mode import AndMode, OrMode, XorMode, AndNotMode
+from glue.core.exceptions import IncompatibleAttribute
 from glue_qt.config import layer_action
 from glue import core
 from glue_qt.dialogs.link_editor import LinkEditor
@@ -294,6 +297,36 @@ class ExportSubsetAction(ExportDataAction):
 
     def _can_trigger(self):
         return self.single_selection_subset()
+
+
+class CountSubsetAction(LayerAction):
+
+    _title = "Count subset elements"
+    _tooltip = "Show how many elements belong to the selected subset"
+
+    def _can_trigger(self):
+        return self.single_selection_subset() or self.single_selection_subset_group()
+
+    def _do_action(self):
+        assert self._can_trigger()
+        selected = self.selected_layers()[0]
+        subsets = selected.subsets if isinstance(selected, core.SubsetGroup) else [selected]
+        counts = []
+        for subset in subsets:
+            label = subset.data.label
+            try:
+                count = int(np.count_nonzero(subset.to_mask()))
+            except IncompatibleAttribute:
+                counts.append(f"{label}: unavailable (incompatible subset)")
+            else:
+                counts.append(f"{label}: {count:,} of {subset.data.size:,} elements")
+
+        dialog = QtWidgets.QMessageBox(self._parent)
+        dialog.setWindowTitle(self._title)
+        dialog.setTextFormat(Qt.PlainText)
+        dialog.setText("\n".join(counts) or "No datasets in this subset.")
+        dialog.setStandardButtons(QtWidgets.QMessageBox.Ok)
+        dialog.exec_()
 
 
 class ImportSubsetMaskAction(LayerAction):
@@ -591,6 +624,7 @@ class LayerTreeWidget(QtWidgets.QMainWindow, HubListener):
         self._actions['import_subset_mask'] = ImportSubsetMaskAction(self)
         self._actions['export_subset_mask'] = ExportSubsetMaskAction(self)
 
+        self._actions['count_subset'] = CountSubsetAction(self)
         self._actions['copy'] = CopyAction(self)
         self._actions['paste'] = PasteAction(self)
         try:
