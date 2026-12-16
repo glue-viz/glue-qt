@@ -114,6 +114,43 @@ class TestLayerTree(object):
         self.maskify_action._do_action()
         assert isinstance(s.subset_state, core.subset.MaskSubsetState)
 
+    def test_count_subset_action(self):
+        data = self.add_layer(core.Data(label='Grid', x=[[0, 1], [2, 3]]))
+        group = self.collect.new_subset_group(subset_state=data.id['x'] > 1)
+        subset = next(subset for subset in group.subsets if subset.data is data)
+        tree = self.widget.ui.layerTree
+        model = tree.model()
+        parent = model.to_indices([group])[0]
+        tree.select_indices(model.index(group.subsets.index(subset), 0, parent))
+        assert self.widget.selected_layers() == [subset]
+
+        messages = []
+        with patch.object(QtWidgets.QMessageBox, 'exec_', lambda box: messages.append(box.text())):
+            self.count_subset_action.trigger()
+            group.subset_state = data.id['x'] > 3
+            self.count_subset_action.trigger()
+
+        assert messages == ['Grid: 2 of 4 elements', 'Grid: 0 of 4 elements']
+
+    def test_count_subset_group_reports_unlinked_data(self):
+        data = self.add_layer(core.Data(label='Grid', x=[0, 1, 2]))
+        other = self.add_layer(core.Data(label='Unlinked', y=[1, 2]))
+        group = self.collect.new_subset_group(subset_state=data.id['x'] > 0)
+        self.select_layers(group)
+
+        messages = []
+        with patch.object(QtWidgets.QMessageBox, 'exec_', lambda box: messages.append(box.text())):
+            self.count_subset_action.trigger()
+
+        assert messages[0].splitlines()[-2:] == [
+            'Grid: 2 of 3 elements',
+            'Unlinked: unavailable (incompatible subset)',
+        ]
+        self.select_layers(other)
+        assert not self.count_subset_action.isEnabled()
+        self.select_layers(group, other)
+        assert not self.count_subset_action.isEnabled()
+
     def test_copy_paste_subset_action(self):
         layer = self.add_layer()
         grp = self.collect.new_subset_group()
